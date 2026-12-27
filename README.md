@@ -1,0 +1,95 @@
+# MatterWire
+
+A .NET client for [matterjs-server](https://github.com/matter-js/matterjs-server), the Open Home Foundation's Matter
+controller server (matter.js underneath, CSA certified, the server behind Home Assistant's Matter add-on). MatterWire is
+the wire between your .NET code and that server: the WebSocket JSON API, commands correlated by `message_id`, the
+unsolicited `server_info` on connect, events, and a live map of nodes. BCL only (`ClientWebSocket` and `System.Text.Json`),
+net10.0, MIT.
+
+It also works against the archived python-matter-server (same API, schema 11+), but you should be on matterjs-server.
+
+MatterWire is a community project. It is not affiliated with the Open Home Foundation, the matter.js project or the
+Connectivity Standards Alliance.
+
+## Install
+
+```
+dotnet add package MatterWire
+```
+
+(Not on NuGet yet: until then, clone https://github.com/coleblarson/MatterWire and reference `MatterWire/MatterWire.csproj`,
+or add the repository as a git submodule, which is how Shop-O-Matic consumes it today.)
+
+## Use
+
+```csharp
+using MatterWire;
+
+await using var client = new MatterServerClient(new Uri("ws://localhost:5580/ws"));
+var info = await client.ConnectAsync();                 // waits for server_info
+Console.WriteLine($"{info.SdkVersion}, schema {info.SchemaVersion}, bluetooth={info.BluetoothEnabled}");
+
+client.AttributeUpdated += (_, e) =>
+{
+    if (e.Cluster == Clusters.OnOff && e.Attribute == OnOffAttributes.OnOff)
+        Console.WriteLine($"node {e.NodeId} endpoint {e.Endpoint} is now {(e.Value.GetBoolean() ? "on" : "off")}");
+};
+
+var nodes = await client.StartListeningAsync();         // every node, and events from now on
+foreach (var node in nodes)
+    foreach (var endpoint in node.EndpointsWithCluster(Clusters.OnOff))
+        Console.WriteLine($"{node.NodeId}/{endpoint}: {node.ProductName} '{node.NodeLabel}' on={node.GetBool(endpoint, Clusters.OnOff, OnOffAttributes.OnOff)}");
+
+await client.DeviceCommandAsync(nodeId: 1, endpointId: 1, Clusters.OnOff, OnOffCommands.Toggle);
+```
+
+Commissioning:
+
+```csharp
+await client.SetWifiCredentialsAsync("ShopWiFi", "secret");          // once, for Bluetooth commissioning
+var node = await client.CommissionWithCodeAsync("MT:Y.K90...", networkOnly: false);   // QR payload or 11-digit code
+var shared = await client.CommissionWithCodeAsync("35325335079", networkOnly: true);  // a code another ecosystem issued
+var window = await client.OpenCommissioningWindowAsync(node.NodeId);  // hand window.SetupManualCode to Google / Apple / HA
+```
+
+Errors from the server are `MatterServerException` (`ErrorCode`, `Details`, and when present the Matter `Status`,
+`ClusterStatus`, and the commissioning `Reason`). A dropped socket fails every outstanding command with
+`MatterServerDisconnectedException` and raises `Disconnected`. A command the server never answers fails with
+`TimeoutException` after `CommandTimeout` (5 minutes by default).
+
+Anything without a typed method: `await client.SendAsync("get_matter_fabrics", new { node_id = 1 })`.
+
+## Node attributes
+
+`MatterNode.Attributes` is keyed `"endpoint/cluster/attribute"` in decimal exactly as the server sends it (`"1/6/0"` =
+endpoint 1, OnOff, OnOff). Helpers: `TryGetAttribute`, `GetBool/GetString/GetInt64`, `Endpoints`, `EndpointsWithCluster`,
+`DeviceTypes(endpoint)`, `NodeLabel`, `VendorName`, `ProductName`, `SerialNumber`. The client applies `attribute_updated`
+events to the node it already handed you, so the object stays current.
+
+## Testing without a server
+
+`InMemoryMatterTransport` is a pair of channels standing in for the socket: your test reads what the client sent with
+`NextSentAsync()` and answers with `PushAsync(json)`. See `MatterWire.Tests`.
+
+## Running the server
+
+```
+npm install matter-server
+npx matter-server --storage-path ./data --listen-address 127.0.0.1 --bluetooth-adapter
+```
+
+The server has no authentication. Bind it to `127.0.0.1` or put a firewall or an authenticating reverse proxy in front of
+it; MatterWire adds nothing on top. Linux and macOS are the supported hosts; Windows works for development.
+
+## Status
+
+0.1.0, written December 2026 against matterjs-server 1.6 (schema 15). The protocol surface is covered by tests against a
+scripted server; the first real devices are two SONOFF M5 Matter switches in the author's workshop.
+
+## Build
+
+```
+dotnet build MatterWire.slnx
+dotnet test MatterWire.slnx
+dotnet pack MatterWire/MatterWire.csproj -c Release
+```

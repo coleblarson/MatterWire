@@ -1,0 +1,9 @@
+<Solution>
+  <!-- MatterWire: a .NET client for matterjs-server. Its own solution, managed on its own; it lives inside the Shop-O-Matic
+       repository for now and is built to be lifted out into its own repository and published to NuGet unchanged. Nothing in
+       here references Shop-O-Matic; Shop-O-Matic's ShopOMatic.Matter references MatterWire.csproj by path until the package
+       exists. Build: `dotnet build MatterWire/MatterWire.slnx`; test: `dotnet test MatterWire/MatterWire.slnx`;
+       pack: `dotnet pack MatterWire/MatterWire/MatterWire.csproj -c Release`. -->
+  <Project Path="MatterWire/MatterWire.csproj" />
+  <Project Path="MatterWire.Tests/MatterWire.Tests.csproj" />
+</Solution>

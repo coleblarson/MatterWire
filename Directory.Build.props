@@ -1,0 +1,11 @@
+<Project>
+  <!-- MatterWire's own build defaults, so the folder builds the same way inside the Shop-O-Matic repository and after it is
+       lifted out into its own repository. (MSBuild uses the nearest Directory.Build.props and stops, so Shop-O-Matic's root
+       props do not apply here; its root Directory.Build.targets still runs and only checks the boundary property.) -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

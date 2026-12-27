@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MatterWire</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- MatterWire: a .NET client for matterjs-server (https://github.com/matter-js/matterjs-server), the Open Home Foundation's
+         Matter controller server on matter.js and the one behind Home Assistant's Matter Server add-on. One WebSocket, JSON
+         commands with message ids, events, a live node map. BCL only (ClientWebSocket + System.Text.Json); references nothing
+         outside this folder, so the folder lifts out into its own repository unchanged. See ../README.md. -->
+    <ShopBoundary>standalone</ShopBoundary>
+
+    <Version>0.1.0</Version>
+    <PackageId>MatterWire</PackageId>
+    <Title>MatterWire</Title>
+    <Authors>Cole Larson</Authors>
+    <Description>A .NET client for matterjs-server, the Open Home Foundation's Matter controller server: WebSocket commands, events, nodes, commissioning.</Description>
+    <PackageTags>matter;matter.js;matterjs-server;matter-server;smart-home;home-assistant;websocket;iot</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/coleblarson/MatterWire</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/coleblarson/MatterWire</PackageProjectUrl>
+    <Copyright>Copyright (c) 2026 Cole Larson</Copyright>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IsPackable>true</IsPackable>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
