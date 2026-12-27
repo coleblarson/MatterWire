@@ -50,15 +50,9 @@ public sealed class ClientWebSocketTransport : IMatterTransport
         using var message = new MemoryStream();
         while (true)
         {
-            WebSocketReceiveResult result;
-            try
-            {
-                result = await _socket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
-            }
-            catch (WebSocketException)
-            {
-                return null;
-            }
+            // A WebSocketException (reset, premature close) propagates: the client records it as the reason for Disconnected,
+            // so a status line can say why the socket died. Only a clean close frame is "null".
+            var result = await _socket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close)
                 return null;
             message.Write(buffer, 0, result.Count);

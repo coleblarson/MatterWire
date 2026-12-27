@@ -10,7 +10,8 @@ internal sealed class FakeServer : IAsyncDisposable
         """{"fabric_id":1234567890,"compressed_fabric_id":9876543210,"schema_version":15,"min_supported_schema_version":11,"sdk_version":"matter-server/1.4.0 (matter.js/0.17.5)","wifi_credentials_set":false,"thread_credentials_set":false,"bluetooth_enabled":true}""";
 
     public const string SwitchNodeJson =
-        """{"node_id":7,"date_commissioned":"2026-12-27T20:00:00+00:00","last_interview":"2026-12-27T20:00:05+00:00","interview_version":6,"available":true,"is_bridge":false,"attributes":{"0/29/0":[{"0":22,"1":1}],"0/40/1":"SONOFF","0/40/3":"M5-1C-86","0/40/5":"","1/29/0":[{"0":256,"1":3}],"1/6/0":false,"1/6/16385":0}}""";
+        // Dates in the server's real shape: local time, no offset, six fractional digits.
+        """{"node_id":7,"date_commissioned":"2026-12-27T12:00:00.000000","last_interview":"2026-12-27T12:00:05.250000","interview_version":6,"available":true,"is_bridge":false,"attributes":{"0/29/0":[{"0":22,"1":1}],"0/40/1":"SONOFF","0/40/3":"M5-1C-86","0/40/5":"","1/29/0":[{"0":256,"1":3}],"1/6/0":false,"1/6/16385":0}}""";
 
     public InMemoryMatterTransport Transport { get; } = new();
     public MatterServerClient Client { get; }

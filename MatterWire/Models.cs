@@ -25,14 +25,33 @@ public sealed record ServerInfo
 /// </summary>
 public sealed class MatterNode
 {
+    // The server writes dates as LOCAL time without an offset and with six fractional digits ("2026-12-27T14:03:05.123000");
+    // System.Text.Json reads an offset-less string as local time, which is the right interpretation.
+    // [JsonInclude]: System.Text.Json ignores a non-public setter without it, and these are internal so only MergeFrom writes them.
     [JsonPropertyName("node_id")] public long NodeId { get; init; }
-    [JsonPropertyName("date_commissioned")] public DateTimeOffset? DateCommissioned { get; init; }
-    [JsonPropertyName("last_interview")] public DateTimeOffset? LastInterview { get; init; }
-    [JsonPropertyName("interview_version")] public int InterviewVersion { get; init; }
+    [JsonInclude, JsonPropertyName("date_commissioned")] public DateTimeOffset? DateCommissioned { get; internal set; }
+    [JsonInclude, JsonPropertyName("last_interview")] public DateTimeOffset? LastInterview { get; internal set; }
+    [JsonInclude, JsonPropertyName("interview_version")] public int InterviewVersion { get; internal set; }
     [JsonPropertyName("available")] public bool Available { get; set; }
-    [JsonPropertyName("is_bridge")] public bool IsBridge { get; init; }
-    [JsonPropertyName("matter_version")] public string? MatterVersion { get; init; }
+    [JsonInclude, JsonPropertyName("is_bridge")] public bool IsBridge { get; internal set; }
+    [JsonInclude, JsonPropertyName("matter_version")] public string? MatterVersion { get; internal set; }
     [JsonPropertyName("attributes")] public ConcurrentDictionary<string, JsonElement> Attributes { get; init; } = new();
+
+    /// <summary>Takes a fresh snapshot of the same node into this object, so references callers hold stay valid. A snapshot is
+    /// authoritative for everything it carries (it was taken after any event that preceded it in the stream).</summary>
+    internal void MergeFrom(MatterNode fresh)
+    {
+        DateCommissioned = fresh.DateCommissioned;
+        LastInterview = fresh.LastInterview;
+        InterviewVersion = fresh.InterviewVersion;
+        Available = fresh.Available;
+        IsBridge = fresh.IsBridge;
+        MatterVersion = fresh.MatterVersion;
+        foreach (var key in Attributes.Keys)
+            if (!fresh.Attributes.ContainsKey(key)) Attributes.TryRemove(key, out _);
+        foreach (var (key, value) in fresh.Attributes)
+            Attributes[key] = value;
+    }
 
     public static string Path(int endpoint, int cluster, int attribute) =>
         string.Create(CultureInfo.InvariantCulture, $"{endpoint}/{cluster}/{attribute}");
