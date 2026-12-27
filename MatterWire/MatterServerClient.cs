@@ -52,6 +52,14 @@ public sealed class MatterServerClient : IAsyncDisposable
     /// <c>server_info_updated</c> event (e.g. after <see cref="SetWifiCredentialsAsync"/>). Null until <see cref="ConnectAsync"/> completes.</summary>
     public ServerInfo? ServerInfo { get; private set; }
 
+    /// <summary>How the server's API schema compares with what MatterWire was written for (<see cref="SchemaCompatibility"/>);
+    /// computed from every <c>server_info</c>. Null until connected. Consumers decide what to do with
+    /// <see cref="SchemaCompatibilityLevel.Incompatible"/>; this client does not refuse on its own.</summary>
+    public SchemaCheck? Compatibility { get; private set; }
+
+    /// <summary>The server and matter.js versions parsed out of <c>server_info.sdk_version</c>.</summary>
+    public ServerVersions? Versions { get; private set; }
+
     public bool IsConnected { get; private set; }
 
     /// <summary>
@@ -320,8 +328,9 @@ public sealed class MatterServerClient : IAsyncDisposable
 
         if (root.TryGetProperty("schema_version", out _))
         {
-            ServerInfo = root.Deserialize<ServerInfo>(Json);
-            _serverInfoArrived.TrySetResult(ServerInfo!);
+            var info = root.Deserialize<ServerInfo>(Json)!;
+            ApplyServerInfo(info);
+            _serverInfoArrived.TrySetResult(info);
         }
     }
 
@@ -363,12 +372,19 @@ public sealed class MatterServerClient : IAsyncDisposable
             {
                 if (data.ValueKind == JsonValueKind.Object && data.Deserialize<ServerInfo>(Json) is { } info)
                 {
-                    ServerInfo = info;
+                    ApplyServerInfo(info);
                     Raise(() => ServerInfoUpdated?.Invoke(this, info));
                 }
                 break;
             }
         }
+    }
+
+    private void ApplyServerInfo(ServerInfo info)
+    {
+        ServerInfo = info;
+        Compatibility = SchemaCompatibility.Check(info);
+        Versions = ServerVersions.Parse(info.SdkVersion);
     }
 
     /// <summary>A subscriber's exception must not end the receive loop; it is kept for inspection instead.</summary>

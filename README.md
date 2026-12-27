@@ -81,6 +81,29 @@ npx matter-server --storage-path ./data --listen-address 127.0.0.1 --bluetooth-a
 The server has no authentication. Bind it to `127.0.0.1` or put a firewall or an authenticating reverse proxy in front of
 it; MatterWire adds nothing on top. Linux and macOS are the supported hosts; Windows works for development.
 
+## Staying in sync with the server
+
+matterjs-server numbers its WebSocket API with a **schema version**, reported on every connect as `server_info.schema_version`
+together with `min_supported_schema_version` (the oldest client it still serves). MatterWire pins what it was written for
+in `SchemaCompatibility` (`WrittenFor` = 15, `FullFeaturesFrom` = 14, `Minimum` = 11, `TestedWithServer` = 1.6.2) and checks
+it on every connect:
+
+| Server | `client.Compatibility.Level` | What to do |
+|---|---|---|
+| schema 15 | `Ok` | nothing |
+| newer schema | `Newer` (usable, warning) | read the server's `docs/websocket-api-schema-changelog.md`; update MatterWire |
+| schema 11–13 | `Older` (usable, warning) | error frames lack `status` / `reason`; update the server when convenient |
+| below 11, or the server's minimum above 15 | `Incompatible` | do not proceed; update one side |
+
+The client never refuses on its own; read `client.Compatibility` after `ConnectAsync` and decide. `client.Versions` carries
+the matter-server and matter.js versions parsed from `sdk_version`.
+
+How the upstream moves, as of December 2026: schema bumps every month or two, every one backward compatible so far, with the
+minimum held at 11 since the changelog began; stable server releases roughly monthly, nightlies daily
+(`vX.Y.Z-alpha.0-YYYYMMDD-sha`); matter.js alphas every couple of days; the Matter specification itself two minor versions a
+year (spring and autumn) with patch releases between, the server tracking it within a release or two (1.6.x supports
+Matter 1.6.1). There is no published deprecation policy, so the pin plus this check is the policy.
+
 ## Status
 
 0.1.0, written December 2026 against matterjs-server 1.6 (schema 15). The protocol surface is covered by tests against a
