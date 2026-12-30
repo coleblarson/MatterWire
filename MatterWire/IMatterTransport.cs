@@ -20,11 +20,26 @@ public interface IMatterTransport : IAsyncDisposable
     Task CloseAsync(CancellationToken ct);
 }
 
-/// <summary>A <see cref="ClientWebSocket"/>, with fragmented frames reassembled.</summary>
+/// <summary>
+/// A <see cref="ClientWebSocket"/>, with fragmented frames reassembled and a keep-alive that notices a dead peer. A phone
+/// suspends TCP without a FIN when the app goes to the background, and a server that loses power sends nothing either; with
+/// pings every <see cref="DefaultKeepAliveInterval"/> and an unanswered-pong limit of <see cref="DefaultKeepAliveTimeout"/>
+/// such a half-open socket faults <see cref="ReceiveAsync"/> within about 25 seconds instead of sitting "connected" until
+/// the next send fails. matterjs-server (the ws library) answers pings on its own.
+/// </summary>
 public sealed class ClientWebSocketTransport : IMatterTransport
 {
+    public static readonly TimeSpan DefaultKeepAliveInterval = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan DefaultKeepAliveTimeout = TimeSpan.FromSeconds(10);
+
     private readonly ClientWebSocket _socket = new();
     private readonly SemaphoreSlim _sendGate = new(1, 1);
+
+    public ClientWebSocketTransport(TimeSpan? keepAliveInterval = null, TimeSpan? keepAliveTimeout = null)
+    {
+        _socket.Options.KeepAliveInterval = keepAliveInterval ?? DefaultKeepAliveInterval;
+        _socket.Options.KeepAliveTimeout = keepAliveTimeout ?? DefaultKeepAliveTimeout;
+    }
 
     public ClientWebSocket Socket => _socket;
 

@@ -55,7 +55,11 @@ var window = await client.OpenCommissioningWindowAsync(node.NodeId);  // hand wi
 Errors from the server are `MatterServerException` (`ErrorCode`, `Details`, and when present the Matter `Status`,
 `ClusterStatus`, and the commissioning `Reason`). A dropped socket fails every outstanding command with
 `MatterServerDisconnectedException` and raises `Disconnected`. A command the server never answers fails with
-`TimeoutException` after `CommandTimeout` (5 minutes by default).
+`TimeoutException` after `CommandTimeout` (5 minutes by default). The default transport pings every 15 s and faults the socket
+when a pong is 10 s late (`ClientWebSocketTransport(keepAliveInterval, keepAliveTimeout)` to change that), so a peer that
+vanished without a close frame, a phone's suspended socket or a server that lost power, is noticed within about 25 s rather than
+on the next send; disposing a client waits at most `CloseTimeout` (2 s) for the close handshake before tearing the socket down,
+so a reconnect loop never hangs on a dead peer.
 
 Anything without a typed method: `await client.SendAsync("get_matter_fabrics", new { node_id = 1 })`.
 

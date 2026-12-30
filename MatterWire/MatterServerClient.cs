@@ -114,8 +114,26 @@ public sealed class MatterServerClient : IAsyncDisposable
         {
             // Not a matterjs-server endpoint (or a very sick one): give the socket back rather than leaving a half-open client.
             IsConnected = false;
-            try { await _transport.CloseAsync(CancellationToken.None).ConfigureAwait(false); } catch { /* best effort */ }
+            await CloseTransportAsync().ConfigureAwait(false);
             throw new MatterServerDisconnectedException($"No server_info from {Url} within 15 s: is that a matterjs-server endpoint?");
+        }
+    }
+
+    /// <summary>How long a close handshake may take before the socket is simply torn down. A peer that is gone (a phone's
+    /// suspended socket, a server that lost power) never answers the close frame, and a caller disposing the client to
+    /// reconnect must not wait on TCP's own timeouts for it.</summary>
+    public static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+
+    private async Task CloseTransportAsync()
+    {
+        using var bound = new CancellationTokenSource(CloseTimeout);
+        try
+        {
+            await _transport.CloseAsync(bound.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Closing is best effort; a cancelled ClientWebSocket close aborts the socket, which is what we want from a dead peer.
         }
     }
 
@@ -442,17 +460,11 @@ public sealed class MatterServerClient : IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         await _lifetime.CancelAsync().ConfigureAwait(false);
-        try
-        {
-            await _transport.CloseAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Closing is best effort.
-        }
+        await CloseTransportAsync().ConfigureAwait(false);
         if (_receiveLoop is not null)
         {
-            try { await _receiveLoop.ConfigureAwait(false); } catch { /* reported through Disconnected */ }
+            // The receive loop ends when the close lands or the socket is aborted; the bound is for a transport that does neither.
+            try { await _receiveLoop.WaitAsync(CloseTimeout).ConfigureAwait(false); } catch { /* reported through Disconnected */ }
         }
         await _transport.DisposeAsync().ConfigureAwait(false);
         _lifetime.Dispose();
