@@ -5,17 +5,26 @@ using System.Text.Json.Serialization;
 
 namespace MatterWire;
 
-/// <summary>The frame the server pushes the moment a WebSocket connects, before any command.</summary>
+/// <summary>
+/// The frame the server pushes the moment a WebSocket connects, before any command. The fabric ids are Matter's 64-bit
+/// UNSIGNED identifiers: the compressed fabric id is a random 64 bits with the high bit set half the time, and a <c>long</c>
+/// here made the whole frame unparsable for such a fabric, so the client sat waiting for a server_info that had already
+/// arrived (found 2027-01-01 against a fresh fabric; the fabric of 2026-12-27 happened to draw a low one).
+/// </summary>
 public sealed record ServerInfo
 {
-    [JsonPropertyName("fabric_id")] public long FabricId { get; init; }
-    [JsonPropertyName("compressed_fabric_id")] public long CompressedFabricId { get; init; }
+    [JsonPropertyName("fabric_id")] public ulong FabricId { get; init; }
+    [JsonPropertyName("compressed_fabric_id")] public ulong CompressedFabricId { get; init; }
+    [JsonPropertyName("fabric_index")] public int? FabricIndex { get; init; }
     [JsonPropertyName("schema_version")] public int SchemaVersion { get; init; }
     [JsonPropertyName("min_supported_schema_version")] public int MinSupportedSchemaVersion { get; init; }
     [JsonPropertyName("sdk_version")] public string SdkVersion { get; init; } = "";
     [JsonPropertyName("wifi_credentials_set")] public bool WifiCredentialsSet { get; init; }
     [JsonPropertyName("thread_credentials_set")] public bool ThreadCredentialsSet { get; init; }
     [JsonPropertyName("bluetooth_enabled")] public bool BluetoothEnabled { get; init; }
+    [JsonPropertyName("ble_proxy_enabled")] public bool BleProxyEnabled { get; init; }
+    /// <summary>The controller's own node id on the fabric (112233 by default in matter-server 1.6).</summary>
+    [JsonPropertyName("controller_node_id")] public long? ControllerNodeId { get; init; }
 }
 
 /// <summary>

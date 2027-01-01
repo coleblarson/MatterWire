@@ -54,6 +54,24 @@ internal sealed class FakeServer : IAsyncDisposable
 public sealed class ConnectionTests
 {
     [Fact]
+    public async Task Server_info_from_a_fabric_with_a_64_bit_compressed_id_parses()
+    {
+        // Verbatim from matter-server 1.6.2 on 2027-01-01: a compressed fabric id above long.MaxValue, and the three fields
+        // (fabric_index, ble_proxy_enabled, controller_node_id) that 1.6 added. A long here made the frame unparsable and the
+        // connect wait out its 15 s for a server_info that had already arrived.
+        await using var s = new FakeServer();
+        var connect = s.Client.ConnectAsync();
+        await s.Transport.PushAsync("""{"fabric_id":1,"compressed_fabric_id":16698255991437995171,"fabric_index":1,"schema_version":15,"min_supported_schema_version":11,"sdk_version":"matter-server/1.6.2 (matter.js/0.18.2)","wifi_credentials_set":false,"thread_credentials_set":false,"bluetooth_enabled":true,"ble_proxy_enabled":false,"controller_node_id":112233}""");
+        var info = await connect.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(16698255991437995171UL, info.CompressedFabricId);
+        Assert.Equal(1UL, info.FabricId);
+        Assert.Equal(1, info.FabricIndex);
+        Assert.Equal(112233, info.ControllerNodeId);
+        Assert.False(info.BleProxyEnabled);
+        Assert.True(info.BluetoothEnabled);
+    }
+
+    [Fact]
     public async Task Connect_waits_for_server_info()
     {
         await using var s = new FakeServer();
