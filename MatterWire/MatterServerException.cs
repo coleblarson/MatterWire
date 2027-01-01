@@ -15,11 +15,24 @@ public sealed class MatterServerException(string command, int errorCode, string 
     public int? ClusterStatus { get; } = clusterStatus;
     public string? Reason { get; } = reason;
 
-    /// <summary>The server's documented error codes, for the ones a caller may want to switch on.</summary>
+    /// <summary>The server's documented error codes, for the ones a caller may want to switch on, plus the three an
+    /// authenticated relay in front of the server (Shop-O-Matic's Hub) uses for refusals of its own. The server never sends
+    /// the 200s; a relay that speaks the server's protocol and adds a login to it needs integer codes of its own, and these
+    /// keep it out of the server's range (0-11 and 100-106 in matter-server 1.6).</summary>
     public static class Codes
     {
         public const int InvalidArguments = 8;
+        public const int InvalidCommand = 9;
         public const int IcdMultiAdmin = 100;
+
+        /// <summary>The relay knows the device but nobody is signed in on it; the client should drop its local session.</summary>
+        public const int HubNotSignedIn = 200;
+
+        /// <summary>The command is setup (commissioning, removal, credentials) and the signed-in person is a User.</summary>
+        public const int HubNeedsAdministrator = 201;
+
+        /// <summary>The device's enrolment was revoked; the relay closes the socket after this frame.</summary>
+        public const int HubDeviceRevoked = 202;
     }
 }
 
