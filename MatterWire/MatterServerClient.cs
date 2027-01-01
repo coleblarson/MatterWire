@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 namespace MatterWire;
 
@@ -13,15 +14,13 @@ namespace MatterWire;
 /// so a UI marshals them itself, and an exception thrown by a subscriber is caught and recorded in
 /// <see cref="LastHandlerError"/> rather than dropping the connection.
 /// </summary>
+/// <remarks>
+/// Frames are built as <see cref="JsonObject"/>s and read through <see cref="MatterWireJson"/>, a compile-time serializer
+/// context: no reflection anywhere, so the client runs under full AOT (an iPhone app) and a trimmed build exactly as it runs
+/// on the desktop.
+/// </remarks>
 public sealed class MatterServerClient : IAsyncDisposable
 {
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        NumberHandling = JsonNumberHandling.AllowReadingFromString,
-    };
-
     /// <summary>Commands whose result is a list of nodes / one node. Their results are folded into <see cref="Nodes"/> on the
     /// receive thread, BEFORE the awaiting caller resumes, so an event that follows the reply in the stream can never be applied
     /// to a node that is not there yet or be overwritten by a stale snapshot afterwards.</summary>
@@ -143,75 +142,85 @@ public sealed class MatterServerClient : IAsyncDisposable
         NodesFromAsync("start_listening", null, ct);
 
     public Task<IReadOnlyList<MatterNode>> GetNodesAsync(bool onlyAvailable = false, CancellationToken ct = default) =>
-        NodesFromAsync("get_nodes", new { only_available = onlyAvailable }, ct);
+        NodesFromAsync("get_nodes", new JsonObject { ["only_available"] = onlyAvailable }, ct);
 
     public async Task<MatterNode> GetNodeAsync(long nodeId, CancellationToken ct = default) =>
-        NodeFrom(await SendAsync("get_node", new { node_id = nodeId }, ct).ConfigureAwait(false), "get_node");
+        NodeFrom(await SendCoreAsync("get_node", new JsonObject { ["node_id"] = nodeId }, ct).ConfigureAwait(false), "get_node");
 
     /// <summary>Commission with a QR payload (<c>MT:...</c>) or the 11-digit manual code. <paramref name="networkOnly"/> skips
     /// Bluetooth: for a device already on IP (shared from another ecosystem, or already commissioned once).</summary>
     public async Task<MatterNode> CommissionWithCodeAsync(string code, bool networkOnly = false, int? discoveryTimeoutSeconds = null, CancellationToken ct = default)
     {
-        var args = new Dictionary<string, object?> { ["code"] = code.Trim() };
+        var args = new JsonObject { ["code"] = code.Trim() };
         if (networkOnly) args["network_only"] = true;
-        if (discoveryTimeoutSeconds is > 0) args["discovery_timeout_s"] = discoveryTimeoutSeconds;
-        return NodeFrom(await SendAsync("commission_with_code", args, ct).ConfigureAwait(false), "commission_with_code");
+        if (discoveryTimeoutSeconds is > 0) args["discovery_timeout_s"] = discoveryTimeoutSeconds.Value;
+        return NodeFrom(await SendCoreAsync("commission_with_code", args, ct).ConfigureAwait(false), "commission_with_code");
     }
 
-    public async Task<MatterNode> CommissionOnNetworkAsync(long setupPinCode, DiscoveryFilterType? filterType = null, object? filter = null, string? ipAddress = null, CancellationToken ct = default)
+    /// <summary>Commission a device already on the network by its setup PIN, optionally narrowed by a discovery
+    /// <paramref name="filter"/> (the value the server expects for the chosen <paramref name="filterType"/>) or an address.</summary>
+    public async Task<MatterNode> CommissionOnNetworkAsync(long setupPinCode, DiscoveryFilterType? filterType = null, JsonNode? filter = null, string? ipAddress = null, CancellationToken ct = default)
     {
-        var args = new Dictionary<string, object?> { ["setup_pin_code"] = setupPinCode };
+        var args = new JsonObject { ["setup_pin_code"] = setupPinCode };
         if (filterType is not null) args["filter_type"] = (int)filterType;
-        if (filter is not null) args["filter"] = filter;
+        if (filter is not null) args["filter"] = filter.DeepClone();
         if (ipAddress is not null) args["ip_addr"] = ipAddress;
-        return NodeFrom(await SendAsync("commission_on_network", args, ct).ConfigureAwait(false), "commission_on_network");
+        return NodeFrom(await SendCoreAsync("commission_on_network", args, ct).ConfigureAwait(false), "commission_on_network");
     }
 
     /// <summary>Stores Wi-Fi credentials on the server for Bluetooth commissioning; write-only, the server never returns them.
     /// The server answers with <c>server_info_updated</c>, after which <see cref="ServerInfo"/> shows <c>WifiCredentialsSet</c>.</summary>
     public Task SetWifiCredentialsAsync(string ssid, string password, string? id = null, CancellationToken ct = default)
     {
-        var args = new Dictionary<string, object?> { ["ssid"] = ssid, ["credentials"] = password };
+        var args = new JsonObject { ["ssid"] = ssid, ["credentials"] = password };
         if (id is not null) args["id"] = id;
-        return SendAsync("set_wifi_credentials", args, ct);
+        return SendCoreAsync("set_wifi_credentials", args, ct);
     }
 
     public async Task<CommissioningWindow> OpenCommissioningWindowAsync(long nodeId, int timeoutSeconds = 300, CancellationToken ct = default) =>
-        Deserialize<CommissioningWindow>(await SendAsync("open_commissioning_window", new { node_id = nodeId, timeout = timeoutSeconds }, ct).ConfigureAwait(false), "open_commissioning_window");
+        Deserialize(await SendCoreAsync("open_commissioning_window", new JsonObject { ["node_id"] = nodeId, ["timeout"] = timeoutSeconds }, ct).ConfigureAwait(false),
+            MatterWireJson.Default.CommissioningWindow, "open_commissioning_window");
 
-    /// <summary>Invokes a cluster command, e.g. <c>DeviceCommandAsync(node, 1, Clusters.OnOff, OnOffCommands.Toggle)</c>.</summary>
-    public Task<JsonElement> DeviceCommandAsync(long nodeId, int endpointId, int clusterId, string commandName, object? payload = null, int? timedRequestTimeoutMs = null, CancellationToken ct = default)
+    /// <summary>Invokes a cluster command, e.g. <c>DeviceCommandAsync(node, 1, Clusters.OnOff, OnOffCommands.Toggle)</c>. The
+    /// <paramref name="payload"/> is the command's fields as the server's TLV-to-JSON rendering spells them; none means <c>{}</c>.</summary>
+    public Task<JsonElement> DeviceCommandAsync(long nodeId, int endpointId, int clusterId, string commandName, JsonNode? payload = null, int? timedRequestTimeoutMs = null, CancellationToken ct = default)
     {
-        var args = new Dictionary<string, object?>
+        var args = new JsonObject
         {
             ["node_id"] = nodeId,
             ["endpoint_id"] = endpointId,
             ["cluster_id"] = clusterId,
             ["command_name"] = commandName,
-            ["payload"] = payload ?? new Dictionary<string, object?>(),
+            ["payload"] = payload?.DeepClone() ?? new JsonObject(),
         };
-        if (timedRequestTimeoutMs is not null) args["timed_request_timeout_ms"] = timedRequestTimeoutMs;
-        return SendAsync("device_command", args, ct);
+        if (timedRequestTimeoutMs is not null) args["timed_request_timeout_ms"] = timedRequestTimeoutMs.Value;
+        return SendCoreAsync("device_command", args, ct);
     }
 
     public Task<JsonElement> ReadAttributeAsync(long nodeId, string attributePath, CancellationToken ct = default) =>
-        SendAsync("read_attribute", new { node_id = nodeId, attribute_path = attributePath }, ct);
+        SendCoreAsync("read_attribute", new JsonObject { ["node_id"] = nodeId, ["attribute_path"] = attributePath }, ct);
 
-    public Task<JsonElement> WriteAttributeAsync(long nodeId, string attributePath, object? value, CancellationToken ct = default) =>
-        SendAsync("write_attribute", new { node_id = nodeId, attribute_path = attributePath, value }, ct);
+    /// <summary>Writes an attribute. A null <paramref name="value"/> sends no value at all (the server then refuses), as the
+    /// first release did; writing a JSON null is <c>JsonValue.Create((object?)null)</c>'s job when a cluster wants one.</summary>
+    public Task<JsonElement> WriteAttributeAsync(long nodeId, string attributePath, JsonNode? value, CancellationToken ct = default)
+    {
+        var args = new JsonObject { ["node_id"] = nodeId, ["attribute_path"] = attributePath };
+        if (value is not null) args["value"] = value.DeepClone();
+        return SendCoreAsync("write_attribute", args, ct);
+    }
 
     public async Task RemoveNodeAsync(long nodeId, CancellationToken ct = default)
     {
-        await SendAsync("remove_node", new { node_id = nodeId }, ct).ConfigureAwait(false);
+        await SendCoreAsync("remove_node", new JsonObject { ["node_id"] = nodeId }, ct).ConfigureAwait(false);
         _nodes.TryRemove(nodeId, out _);
     }
 
     public async Task<MatterNode> InterviewNodeAsync(long nodeId, CancellationToken ct = default) =>
-        NodeFrom(await SendAsync("interview_node", new { node_id = nodeId }, ct).ConfigureAwait(false), "interview_node");
+        NodeFrom(await SendCoreAsync("interview_node", new JsonObject { ["node_id"] = nodeId }, ct).ConfigureAwait(false), "interview_node");
 
     public async Task<bool> PingNodeAsync(long nodeId, int attempts = 1, CancellationToken ct = default)
     {
-        var result = await SendAsync("ping_node", new { node_id = nodeId, attempts }, ct).ConfigureAwait(false);
+        var result = await SendCoreAsync("ping_node", new JsonObject { ["node_id"] = nodeId, ["attempts"] = attempts }, ct).ConfigureAwait(false);
         // The server answers with a map of ip -> reachable; any true means the node answered.
         if (result.ValueKind == JsonValueKind.Object)
         {
@@ -224,10 +233,17 @@ public sealed class MatterServerClient : IAsyncDisposable
 
     /// <summary>Sets the label other ecosystems show for this controller on a device's fabric list (the server's default is "Home").</summary>
     public Task SetDefaultFabricLabelAsync(string label, CancellationToken ct = default) =>
-        SendAsync("set_default_fabric_label", new { label }, ct);
+        SendCoreAsync("set_default_fabric_label", new JsonObject { ["label"] = label }, ct);
 
-    /// <summary>Any command, raw: the escape hatch for the ones without a typed method.</summary>
-    public async Task<JsonElement> SendAsync(string command, object? args, CancellationToken ct = default)
+    /// <summary>Any command, raw: the escape hatch for the ones without a typed method. <paramref name="args"/> is the command's
+    /// argument object (<c>new JsonObject { ["node_id"] = 1 }</c>), or null for a command that takes none; the node is copied,
+    /// so one may be reused across calls.</summary>
+    public Task<JsonElement> SendAsync(string command, JsonNode? args, CancellationToken ct = default) =>
+        SendCoreAsync(command, args?.DeepClone(), ct);
+
+    /// <summary>Sends <c>{"message_id", "command", "args"}</c> (no <c>args</c> key when null) and awaits the reply. The node
+    /// passed becomes part of the frame, so callers hand over a fresh one.</summary>
+    private async Task<JsonElement> SendCoreAsync(string command, JsonNode? args, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!IsConnected)
@@ -238,8 +254,9 @@ public sealed class MatterServerClient : IAsyncDisposable
         _pending[id] = new Pending(command, tcs);
         try
         {
-            var frame = JsonSerializer.Serialize(new { message_id = id, command, args }, Json);
-            await _transport.SendAsync(frame, ct).ConfigureAwait(false);
+            var frame = new JsonObject { ["message_id"] = id, ["command"] = command };
+            if (args is not null) frame["args"] = args;
+            await _transport.SendAsync(frame.ToJsonString(), ct).ConfigureAwait(false);
             using var registration = ct.Register(() => tcs.TrySetCanceled(ct));
             try
             {
@@ -276,8 +293,8 @@ public sealed class MatterServerClient : IAsyncDisposable
                 {
                     // One bad frame must not take the connection down; the next one may be fine. Subscribers of EventReceived
                     // see it as client_parse_error; a pending command that was waiting on this frame times out.
-                    Raise(() => EventReceived?.Invoke(this, new MatterEventArgs("client_parse_error",
-                        JsonSerializer.SerializeToElement(new { error = ex.Message, frame = text }))));
+                    var detail = ToElement(new JsonObject { ["error"] = ex.Message, ["frame"] = text });
+                    Raise(() => EventReceived?.Invoke(this, new MatterEventArgs("client_parse_error", detail)));
                 }
             }
         }
@@ -325,11 +342,11 @@ public sealed class MatterServerClient : IAsyncDisposable
             if (NodeListCommands.Contains(pending.Command) && result.ValueKind == JsonValueKind.Array)
             {
                 foreach (var element in result.EnumerateArray())
-                    if (element.Deserialize<MatterNode>(Json) is { } node) Remember(node);
+                    if (element.Deserialize(MatterWireJson.Default.MatterNode) is { } node) Remember(node);
             }
             else if (NodeCommands.Contains(pending.Command) && result.ValueKind == JsonValueKind.Object)
             {
-                if (result.Deserialize<MatterNode>(Json) is { } node) Remember(node);
+                if (result.Deserialize(MatterWireJson.Default.MatterNode) is { } node) Remember(node);
             }
             pending.Tcs.TrySetResult(result);
             return;
@@ -346,7 +363,7 @@ public sealed class MatterServerClient : IAsyncDisposable
 
         if (root.TryGetProperty("schema_version", out _))
         {
-            var info = root.Deserialize<ServerInfo>(Json)!;
+            var info = root.Deserialize(MatterWireJson.Default.ServerInfo)!;
             ApplyServerInfo(info);
             _serverInfoArrived.TrySetResult(info);
         }
@@ -369,13 +386,13 @@ public sealed class MatterServerClient : IAsyncDisposable
                 break;
             case "node_added":
             {
-                var node = Remember(data.Deserialize<MatterNode>(Json)!);
+                var node = Remember(data.Deserialize(MatterWireJson.Default.MatterNode)!);
                 Raise(() => NodeAdded?.Invoke(this, node));
                 break;
             }
             case "node_updated":
             {
-                var node = Remember(data.Deserialize<MatterNode>(Json)!);
+                var node = Remember(data.Deserialize(MatterWireJson.Default.MatterNode)!);
                 Raise(() => NodeUpdated?.Invoke(this, node));
                 break;
             }
@@ -388,7 +405,7 @@ public sealed class MatterServerClient : IAsyncDisposable
             }
             case "server_info_updated":
             {
-                if (data.ValueKind == JsonValueKind.Object && data.Deserialize<ServerInfo>(Json) is { } info)
+                if (data.ValueKind == JsonValueKind.Object && data.Deserialize(MatterWireJson.Default.ServerInfo) is { } info)
                 {
                     ApplyServerInfo(info);
                     Raise(() => ServerInfoUpdated?.Invoke(this, info));
@@ -418,9 +435,9 @@ public sealed class MatterServerClient : IAsyncDisposable
         }
     }
 
-    private async Task<IReadOnlyList<MatterNode>> NodesFromAsync(string command, object? args, CancellationToken ct)
+    private async Task<IReadOnlyList<MatterNode>> NodesFromAsync(string command, JsonNode? args, CancellationToken ct)
     {
-        var result = await SendAsync(command, args, ct).ConfigureAwait(false);
+        var result = await SendCoreAsync(command, args, ct).ConfigureAwait(false);
         if (result.ValueKind != JsonValueKind.Array)
             return [];
         // Dispatch has already folded these into the map; hand back the live objects, in the server's order.
@@ -439,7 +456,7 @@ public sealed class MatterServerClient : IAsyncDisposable
             && idElement.TryGetInt64(out var id) && _nodes.TryGetValue(id, out var node))
             return node;
         // Not folded by Dispatch (should not happen): parse it here as a fallback.
-        return Remember(Deserialize<MatterNode>(result, command));
+        return Remember(Deserialize(result, MatterWireJson.Default.MatterNode, command));
     }
 
     /// <summary>Adds a node, or merges a fresh snapshot into the object callers already hold, so references stay valid.</summary>
@@ -450,10 +467,17 @@ public sealed class MatterServerClient : IAsyncDisposable
             return existing;
         });
 
-    private static T Deserialize<T>(JsonElement element, string command) =>
+    private static T Deserialize<T>(JsonElement element, JsonTypeInfo<T> typeInfo, string command) =>
         element.ValueKind == JsonValueKind.Undefined || element.ValueKind == JsonValueKind.Null
             ? throw new MatterServerException(command, -1, "The server returned no result.")
-            : element.Deserialize<T>(Json) ?? throw new MatterServerException(command, -1, "The server's result could not be read.");
+            : element.Deserialize(typeInfo) ?? throw new MatterServerException(command, -1, "The server's result could not be read.");
+
+    /// <summary>A node as an element (an event's payload), without the serializer: parse its own text.</summary>
+    private static JsonElement ToElement(JsonNode node)
+    {
+        using var doc = JsonDocument.Parse(node.ToJsonString());
+        return doc.RootElement.Clone();
+    }
 
     public async ValueTask DisposeAsync()
     {

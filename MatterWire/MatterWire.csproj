@@ -8,7 +8,15 @@
          outside this folder, so the folder lifts out into its own repository unchanged. See ../README.md. -->
     <ShopBoundary>standalone</ShopBoundary>
 
-    <Version>0.1.0</Version>
+    <!-- The client rides inside phone apps built with Mono's full AOT and, in Release, a trimmed app: no reflection-based
+         serialization anywhere (MatterWireJson is the compile-time context; commands are JsonObjects). These two analyzers fail
+         a build that brings reflection back, and the two headline diagnostics are errors so the quick loop cannot miss them.
+         IsAotCompatible (which also marks the assembly trimmable) is the deliberate next step, at publish time. -->
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL3050</WarningsAsErrors>
+
+    <Version>0.1.1</Version>
     <PackageId>MatterWire</PackageId>
     <Title>MatterWire</Title>
     <Authors>Cole Larson</Authors>

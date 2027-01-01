@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace MatterWire.Tests;
@@ -88,7 +89,7 @@ public sealed class ConnectionTests
         await using var s = new FakeServer();
         await s.ConnectAsync();
 
-        var a = s.Client.SendAsync("ping_node", new { node_id = 1, attempts = 1 });
+        var a = s.Client.SendAsync("ping_node", new JsonObject { ["node_id"] = 1, ["attempts"] = 1 });
         var b = s.Client.SendAsync("get_fabric_label", null);
 
         // Answer out of order.

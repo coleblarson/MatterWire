@@ -61,7 +61,10 @@ vanished without a close frame, a phone's suspended socket or a server that lost
 on the next send; disposing a client waits at most `CloseTimeout` (2 s) for the close handshake before tearing the socket down,
 so a reconnect loop never hangs on a dead peer.
 
-Anything without a typed method: `await client.SendAsync("get_matter_fabrics", new { node_id = 1 })`.
+Anything without a typed method: `await client.SendAsync("get_matter_fabrics", new JsonObject { ["node_id"] = 1 })`.
+Arguments are `System.Text.Json.Nodes` objects, never anonymous types: the client carries no reflection-based serialization
+at all (its own frames go through a compile-time `JsonSerializerContext`), so it runs unchanged under full AOT (an iPhone app)
+and in a trimmed build; the trim and AOT analyzers are on in the project and a reflection path fails the build.
 
 ## Node attributes
 
@@ -110,8 +113,12 @@ Matter 1.6.1). There is no published deprecation policy, so the pin plus this ch
 
 ## Status
 
-0.1.0, written December 2026 against matterjs-server 1.6 (schema 15). The protocol surface is covered by tests against a
+0.1.1, written December 2026 against matterjs-server 1.6 (schema 15). The protocol surface is covered by tests against a
 scripted server; the first real devices are two SONOFF M5 Matter switches in the author's workshop.
+
+0.1.1 (January 2027): command arguments are `JsonNode`s instead of `object` (`SendAsync`, `DeviceCommandAsync`'s payload,
+`WriteAttributeAsync`'s value, `CommissionOnNetworkAsync`'s filter) and the frames are read through a generated serializer
+context, so the library is AOT- and trim-clean; the trim and AOT analyzers guard it. The wire shape is unchanged.
 
 ## Build
 
