@@ -118,7 +118,8 @@ scripted server; the first real devices are two SONOFF M5 Matter switches in the
 
 0.1.1 (January 2027): command arguments are `JsonNode`s instead of `object` (`SendAsync`, `DeviceCommandAsync`'s payload,
 `WriteAttributeAsync`'s value, `CommissionOnNetworkAsync`'s filter) and the frames are read through a generated serializer
-context, so the library is AOT- and trim-clean; the trim and AOT analyzers guard it. The wire shape is unchanged.
+context, so the library is AOT- and trim-clean; the package is marked `IsAotCompatible` (trimmable, with the trim, AOT and
+single-file analyzers guarding it). The wire shape is unchanged.
 
 ## Build
 

@@ -9,11 +9,10 @@
     <ShopBoundary>standalone</ShopBoundary>
 
     <!-- The client rides inside phone apps built with Mono's full AOT and, in Release, a trimmed app: no reflection-based
-         serialization anywhere (MatterWireJson is the compile-time context; commands are JsonObjects). These two analyzers fail
-         a build that brings reflection back, and the two headline diagnostics are errors so the quick loop cannot miss them.
-         IsAotCompatible (which also marks the assembly trimmable) is the deliberate next step, at publish time. -->
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+         serialization anywhere (MatterWireJson is the compile-time context; commands are JsonObjects). IsAotCompatible turns on
+         the trim, AOT and single-file analyzers, which fail a build that brings reflection back (the two headline diagnostics
+         are errors so the quick loop cannot miss them), and marks the assembly trimmable and AOT-compatible for consumers. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL3050</WarningsAsErrors>
 
     <Version>0.1.1</Version>
